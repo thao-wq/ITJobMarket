@@ -1,0 +1,7 @@
+.venv/
+data/raw/
+Data/01_raw/
+Data/03_final/
+__pycache__/
+data/processed/
+data/processed/
