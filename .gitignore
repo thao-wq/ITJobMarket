@@ -5,3 +5,8 @@ Data/03_final/
 __pycache__/
 data/processed/
 data/processed/
+
+# Du lieu trung gian va tep phu cua Spark
+Data/02_processed/
+Data/**/*.crc
+Data/**/_SUCCESS

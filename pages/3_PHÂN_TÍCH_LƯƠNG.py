@@ -4,6 +4,10 @@ import pandas as pd
 import plotly.express as px
 
 st.set_page_config(page_title="Phân tích lương", page_icon="📈", layout="wide")
+
+from dashboard.ui import apply_style
+apply_style()
+
 st.title("📈 Xu hướng Biến động Lương ngành IT (2020–2024)")
 
 csv_year = "reports/eda/5_bien_dong_luong_theo_nam.csv"

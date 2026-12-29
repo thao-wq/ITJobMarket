@@ -13,6 +13,10 @@ from pyspark.sql import SparkSession
 from pyspark.ml import PipelineModel
 
 st.set_page_config(page_title="Dự đoán lương ML", page_icon="🤖", layout="wide")
+
+from dashboard.ui import apply_style
+apply_style()
+
 st.title("🤖 Dự đoán Mức lương IT (Linear Regression - Spark MLlib)")
 st.caption("Nhập thông tin vị trí công việc để mô hình ước tính mức lương năm và so sánh chênh lệch giữa các cấp bậc.")
 
