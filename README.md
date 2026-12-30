@@ -34,9 +34,7 @@ Môi trường đã sử dụng: Python 3.14.4 và Java 21.
 - assets/: Tài nguyên giao diện.
 
 ## Lưu ý
-Dữ liệu gốc và dữ liệu trung gian dung lượng lớn
-không được lưu trên GitHub. Ứng dụng sử dụng các
-kết quả phân tích và mô hình đã được lưu sẵn.
+Mã nguồn, các bảng kết quả phân tích và mô hình đã huấn luyện được lưu trữ trên GitHub. Ứng dụng khai thác trực tiếp các kết quả đã lưu mà không cần thực hiện lại toàn bộ quy trình xử lý dữ liệu.
 
 Số lượng hồ sơ H-1B LCA là chỉ báo nhu cầu lao động,
 không đồng nghĩa với số người thực tế được tuyển dụng.
