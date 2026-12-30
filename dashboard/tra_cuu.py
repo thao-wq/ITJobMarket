@@ -1,212 +1,241 @@
+
 import streamlit as st
 import plotly.express as px
+import pandas as pd
 
 from services.nhu_cau_service import (
-    get_job_groups,
-    lookup_job
+    get_job_groups, lookup_job
+)
+
+from dashboard.ui import (
+    page_header, job_label, state_label,
+    format_number, format_percent,
+    display_table, demand_note
 )
 
 
 # 1. Hien thi bang xep hang
-def show_ranking(df, column, title):
+def show_ranking(df, column, title, period):
 
     st.subheader(title)
+    st.caption(f"Phạm vi: {period}")
 
     if df.empty:
         st.info("Không có dữ liệu phù hợp.")
         return
 
+    data = df.copy()
+
+    if column == "WORKSITE_STATE":
+        data[column] = data[column].map(state_label)
+
+    labels = {
+        "JOB_TITLE": "Chức danh",
+        "EMPLOYER_NAME": "Doanh nghiệp",
+        "city_state": "Thành phố",
+        "WORKSITE_STATE": "Bang/khu vực"
+    }
+
     fig = px.bar(
-        df,
-        x="so_ho_so",
-        y=column,
+        data,
+        x="so_ho_so", y=column,
         orientation="h",
-        text="so_ho_so",
+        text=data["so_ho_so"].map(format_number),
         labels={
-            "so_ho_so": "Số hồ sơ",
-            column: "Danh mục"
-        }
+            "so_ho_so": "Số hồ sơ H-1B LCA",
+            column: labels[column]
+        },
+        color_discrete_sequence=["#2563EB"]
+    )
+
+    fig.update_traces(
+        textposition="outside",
+        cliponaxis=False
     )
 
     fig.update_layout(
-        yaxis={"categoryorder": "total ascending"}
+        yaxis={"categoryorder": "total ascending"},
+        yaxis_title=None,
+        separators=",.",
+        height=max(350, len(data) * 40 + 100),
+        margin=dict(l=10, r=60, t=20, b=20)
     )
 
     st.plotly_chart(fig)
 
-    st.dataframe(df, hide_index=True)
+    with st.expander("Xem bảng số liệu chi tiết"):
+        display_table(df)
 
-    st.download_button(
-        "Tải kết quả CSV",
-        data=df.to_csv(index=False).encode("utf-8-sig"),
-        file_name=f"{column}.csv",
-        mime="text/csv",
-        key=f"tc_download_{column}"
-    )
+        st.download_button(
+            "Tải kết quả CSV",
+            data=df.to_csv(index=False).encode("utf-8-sig"),
+            file_name=f"{column}.csv",
+            mime="text/csv",
+            key=f"tc_download_{column}"
+        )
 
 
-# 2. Chuc nang tra cuu nghe nghiep
+# 2. Giao dien tra cuu
 def show_tra_cuu():
 
-    st.title("Tra cứu nghề nghiệp")
-
-    st.write(
+    page_header(
+        "Tra cứu nghề nghiệp IT",
         "Tìm hiểu nhu cầu, xu hướng, chức danh, "
-        "doanh nghiệp và khu vực của nghề bạn quan tâm."
+        "doanh nghiệp và khu vực làm việc "
+        "của nhóm nghề bạn quan tâm.",
+        "Tháng 1–9 hằng năm, giai đoạn 2020–2024"
     )
 
-    # Tiep nhan yeu cau
+    demand_note()
+
     with st.form("tc_form"):
 
         job = st.selectbox(
-            "Nhóm nghề quan tâm",
-            get_job_groups()
+            "Nhóm nghề muốn tìm hiểu",
+            get_job_groups(),
+            format_func=job_label
         )
 
-        top_n = st.slider(
-            "Số lượng kết quả xếp hạng",
-            5, 20, 5
+        top_n = st.radio(
+            "Số kết quả trong mỗi bảng xếp hạng",
+            [5, 10, 15, 20],
+            format_func=lambda n: f"Top {n}",
+            horizontal=True
+        )
+
+        st.caption(
+            "Áp dụng cho chức danh, doanh nghiệp, "
+            "thành phố và bang/khu vực."
         )
 
         submitted = st.form_submit_button(
-            "Tra cứu nghề nghiệp",
+            "Tra cứu thông tin",
             type="primary"
         )
 
-    # Xu ly yeu cau
     if submitted:
-        st.session_state["tc_result"] = lookup_job(
-            job, top_n
-        )
+        st.session_state["tc_result"] = lookup_job(job, top_n)
 
     if "tc_result" not in st.session_state:
-        st.info("Chọn nhóm nghề để bắt đầu tra cứu.")
+        st.info("Chọn nhóm nghề và nhấn Tra cứu thông tin.")
         return
 
     result = st.session_state["tc_result"]
 
-    st.divider()
-    st.header(result["job_group"])
-
-    st.caption(
-        "Nguồn: H-1B LCA. "
-        "Phạm vi: tháng 1–9, giai đoạn 2020–2024."
-    )
-
-    # 3. Chi so tong quan
-    c1, c2 = st.columns(2)
-
-    c1.metric(
-        f"Số hồ sơ cùng kỳ {result['year']}",
-        f"{result['so_ho_so']:,}"
-    )
-
+    year = result["year"]
+    group = job_label(result["job_group"])
+    total = result["so_ho_so"]
     growth = result["tang_truong_pct"]
 
-    if growth == growth:
-        c2.metric(
-            "Tăng trưởng so với cùng kỳ năm trước",
-            f"{growth:.2f}%"
+    # 3. Ket qua tong quan
+    st.header(f"Kết quả: {group}")
+
+    c1, c2 = st.columns(2)
+
+    with c1:
+        st.metric(
+            "Số hồ sơ H-1B LCA",
+            format_number(total)
         )
-    else:
-        c2.metric("Tăng trưởng", "Không có dữ liệu")
+        st.caption(f"Tháng 1–9/{year}")
 
-    # 4. Xu huong nghe nghiep
-    st.subheader("Xu hướng nhu cầu lao động")
+    with c2:
+        st.metric(
+            "Tăng trưởng số hồ sơ",
+            format_percent(growth)
+        )
+        st.caption(f"So với tháng 1–9/{year - 1}")
 
-    fig = px.line(
-        result["trend"],
-        x="received_year",
-        y="so_ho_so",
-        markers=True,
-        labels={
-            "received_year": "Năm",
-            "so_ho_so": "Số hồ sơ"
-        }
-    )
-
-    fig.update_xaxes(dtick=1)
-
-    st.plotly_chart(fig)
-
-    st.dataframe(
-        result["trend"],
-        hide_index=True
-    )
-
-    # 5. Nhan xet tu dong
-    if growth == growth:
+    if pd.notna(growth):
 
         if growth > 0:
-            status = f"tăng {growth:.2f}%"
+            status = f"tăng {format_percent(growth)}"
         elif growth < 0:
-            status = f"giảm {abs(growth):.2f}%"
+            status = f"giảm {format_percent(abs(growth))}"
         else:
             status = "không thay đổi"
 
-        st.info(
-            f"Nhóm {result['job_group']} có "
-            f"{result['so_ho_so']:,} hồ sơ "
-            f"trong cùng kỳ năm {result['year']}, "
-            f"{status} so với cùng kỳ năm trước."
+        st.write(
+            f"**Nhận xét:** Nhóm nghề này ghi nhận "
+            f"{format_number(total)} hồ sơ trong "
+            f"9 tháng đầu năm {year}, {status} "
+            "so với cùng kỳ năm trước."
         )
 
-    # 6. Thong tin chi tiet
+    st.divider()
+
+    # 4. Xu huong theo nam
+    st.subheader("1. Xu hướng nhu cầu qua các năm")
+
+    st.caption(
+        "So sánh số hồ sơ trong cùng kỳ 9 tháng đầu năm."
+    )
+
+    fig = px.line(
+        result["trend"],
+        x="received_year", y="so_ho_so",
+        markers=True,
+        labels={
+            "received_year": "Năm",
+            "so_ho_so": "Số hồ sơ H-1B LCA"
+        },
+        color_discrete_sequence=["#2563EB"]
+    )
+
+    fig.update_xaxes(dtick=1, tickformat="d")
+    fig.update_layout(separators=",.")
+
+    st.plotly_chart(fig)
+
+    with st.expander("Xem số liệu theo năm"):
+        display_table(result["trend"])
+
+    # 5. Tra cuu chi tiet
+    st.subheader("2. Thông tin nghề nghiệp chi tiết")
+
+    st.write(
+        "Chọn danh mục để xem các đối tượng "
+        "có số hồ sơ cao trong nhóm nghề này."
+    )
+
     tabs = st.tabs([
-        "Chức danh",
-        "Doanh nghiệp",
-        "Thành phố",
-        "Bang"
+        "Chức danh", "Doanh nghiệp",
+        "Thành phố", "Bang/khu vực"
     ])
 
-    with tabs[0]:
-        st.caption("Cùng kỳ tháng 1–9, 2020–2024")
+    period = "Tháng 1–9 hằng năm, 2020–2024"
 
+    with tabs[0]:
         show_ranking(
-            result["jobs"],
-            "JOB_TITLE",
-            "Chức danh nổi bật"
+            result["jobs"], "JOB_TITLE",
+            "Chức danh có nhiều hồ sơ nhất", period
         )
 
     with tabs[1]:
-        st.caption("Cùng kỳ tháng 1–9, 2020–2024")
-
         show_ranking(
-            result["companies"],
-            "EMPLOYER_NAME",
-            "Doanh nghiệp nổi bật"
+            result["companies"], "EMPLOYER_NAME",
+            "Doanh nghiệp có nhiều hồ sơ nhất", period
         )
 
     with tabs[2]:
-        st.caption("Cùng kỳ tháng 1–9, 2020–2024")
-
         cities = result["cities"].copy()
 
         cities["city_state"] = (
             cities["WORKSITE_CITY"] + ", " +
-            cities["WORKSITE_STATE"]
+            cities["WORKSITE_STATE"].map(state_label)
         )
 
         show_ranking(
-            cities,
-            "city_state",
-            "Thành phố nổi bật"
+            cities, "city_state",
+            "Thành phố có nhiều hồ sơ nhất", period
         )
 
     with tabs[3]:
-        st.caption(
-            f"Tháng 1–9/{result['year']}"
-        )
-
         show_ranking(
-            result["states"],
-            "WORKSITE_STATE",
-            "Bang nổi bật"
+            result["states"], "WORKSITE_STATE",
+            "Bang/khu vực có nhiều hồ sơ nhất",
+            f"Tháng 1–9/{year}"
         )
 
     st.divider()
-
-    st.caption(
-        "Số hồ sơ là chỉ báo nhu cầu lao động, "
-        "không phải số vị trí đang tuyển dụng thực tế."
-    )
+    demand_note()

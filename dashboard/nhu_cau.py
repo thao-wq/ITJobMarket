@@ -4,18 +4,74 @@ import pandas as pd
 import plotly.express as px
 from pathlib import Path
 
-# 1. Duong dan du lieu
+from dashboard.ui import (
+    page_header, format_number, format_percent,
+    job_label, state_label, display_table, demand_note
+)
+
+# 1. Doc du lieu
 BASE_DIR = Path(__file__).resolve().parent.parent
 REPORT_DIR = BASE_DIR / "Data" / "04_reports"
+PERIOD = "Tháng 1–9 hằng năm, giai đoạn 2020–2024"
 
-# 2. Doc du lieu
+LABELS = {
+    "job_group": "Nhóm nghề",
+    "JOB_TITLE": "Chức danh",
+    "SOC_TITLE": "Tên nghề SOC",
+    "WORKSITE_STATE": "Bang/khu vực",
+    "WORKSITE_CITY": "Thành phố",
+    "EMPLOYER_NAME": "Doanh nghiệp",
+    "received_year": "Năm",
+    "so_ho_so": "Số hồ sơ H-1B LCA",
+    "tang_truong_pct": "Tăng trưởng (%)"
+}
+
+
 @st.cache_data
 def load_data(name):
-    return pd.read_parquet(
-        REPORT_DIR / f"{name}.parquet"
+    return pd.read_parquet(REPORT_DIR / f"{name}.parquet")
+
+
+# 2. Chuan hoa du lieu hien thi
+def prepare_chart(df):
+    data = df.copy()
+
+    if "job_group" in data.columns:
+        data["job_group"] = data["job_group"].map(job_label)
+
+    if "WORKSITE_STATE" in data.columns:
+        data["WORKSITE_STATE"] = data["WORKSITE_STATE"].map(state_label)
+
+    return data
+
+
+# 3. Hien thi bieu do
+def show_chart(fig):
+    fig.update_layout(
+        separators=",.",
+        margin=dict(l=10, r=40, t=30, b=20)
+    )
+    st.plotly_chart(fig)
+
+
+# 4. Hien thi bang chi tiet
+def show_details(df):
+    with st.expander("Xem bảng số liệu chi tiết"):
+        display_table(df)
+
+
+# 5. Chon so ket qua
+def select_top(key):
+    return st.selectbox(
+        "Số kết quả muốn xem",
+        [5, 10, 15, 20, 30],
+        index=1,
+        format_func=lambda n: f"Top {n}",
+        key=key
     )
 
-# 3. Ham hien thi bieu do Top N
+
+# 6. Bieu do xep hang
 def show_top(df, column, top_n, title):
     data = df.nlargest(top_n, "so_ho_so")
 
@@ -23,244 +79,235 @@ def show_top(df, column, top_n, title):
         st.warning("Không có dữ liệu phù hợp.")
         return
 
+    chart = prepare_chart(data)
+
+    st.subheader(title)
+    st.caption("Xếp hạng theo số hồ sơ từ cao xuống thấp.")
+
     fig = px.bar(
-        data,
-        x="so_ho_so",
-        y=column,
-        orientation="h",
-        title=title,
-        text="so_ho_so",
-        labels={
-            "so_ho_so": "Số hồ sơ",
-            column: "Danh mục"
-        }
+        chart, x="so_ho_so", y=column,
+        orientation="h", labels=LABELS,
+        text=chart["so_ho_so"].map(format_number),
+        color_discrete_sequence=["#2563EB"]
     )
 
+    fig.update_traces(textposition="outside", cliponaxis=False)
     fig.update_layout(
-        yaxis={"categoryorder": "total ascending"}
+        yaxis={"categoryorder": "total ascending"},
+        yaxis_title=None,
+        height=max(350, len(chart) * 40 + 100)
     )
 
-    st.plotly_chart(fig)
-    st.dataframe(data, hide_index=True)
+    show_chart(fig)
 
-# 4. Giao dien phan tich nhu cau
+    first = chart.iloc[0]
+    st.write(
+        f"**Kết quả:** {first[column]} đứng đầu "
+        f"với {format_number(first['so_ho_so'])} hồ sơ."
+    )
+
+    show_details(data)
+
+
+# 7. Bieu do xu huong
+def show_trend(df, color=None, line_dash=None):
+    fig = px.line(
+        prepare_chart(df),
+        x="received_year", y="so_ho_so",
+        color=color, line_dash=line_dash,
+        markers=True, labels=LABELS
+    )
+    fig.update_xaxes(dtick=1, tickformat="d")
+    show_chart(fig)
+
+
+# 8. Giao dien chinh
 def show_nhu_cau():
 
-    st.title("Phân tích nhu cầu lao động IT")
+    page_header(
+        "Phân tích nhu cầu lao động IT",
+        "Tìm hiểu nhóm nghề, xu hướng và khu vực "
+        "có nhu cầu sử dụng lao động IT tại Hoa Kỳ.",
+        "Hồ sơ H-1B LCA, giai đoạn 2020–2024"
+    )
+    demand_note()
 
     page = st.selectbox(
-        "Nội dung phân tích",
+        "Bạn muốn tìm hiểu nội dung nào?",
         [
             "Tổng quan",
             "Nhóm nghề và chức danh",
             "Xu hướng theo thời gian",
             "Khu vực và doanh nghiệp",
             "Phân tích đa chiều"
-        ],
-        key="nc_page"
+        ]
     )
 
-    # 4.1. Thong ke tong quan
+    st.divider()
+
+    # 8.1. Tong quan
     if page == "Tổng quan":
 
-        st.caption("Phạm vi: Toàn bộ dữ liệu")
+        st.header("Quy mô dữ liệu thị trường IT")
+        st.caption("Phạm vi: Toàn bộ dữ liệu sau tiền xử lý.")
 
-        overview = load_data(
-            "thong_ke_tong_quan"
-        ).iloc[0]
-
+        overview = load_data("thong_ke_tong_quan").iloc[0]
         groups = load_data("nhu_cau_nhom_nghe")
 
-        c1, c2, c3 = st.columns(3)
+        metrics = {
+            "Số hồ sơ phân biệt": overview["so_ho_so"],
+            "Số bản ghi": overview["so_ban_ghi"],
+            "Nhóm nghề IT": len(groups),
+            "Chức danh khác nhau": overview["so_chuc_danh"],
+            "Tên doanh nghiệp": overview["so_ten_doanh_nghiep"],
+            "Mã bang/khu vực": overview["so_ma_bang"]
+        }
 
-        c1.metric(
-            "Số bản ghi",
-            f"{int(overview['so_ban_ghi']):,}"
+        for i, (label, value) in enumerate(metrics.items()):
+            if i % 3 == 0:
+                cols = st.columns(3)
+            cols[i % 3].metric(label, format_number(value))
+
+        st.caption(
+            "Một hồ sơ có thể có nhiều bản ghi, "
+            "chẳng hạn khi có nhiều địa điểm làm việc."
         )
 
-        c2.metric(
-            "Số hồ sơ",
-            f"{int(overview['so_ho_so']):,}"
-        )
+        show_top(groups, "job_group", 10,
+                 "Nhu cầu theo nhóm nghề IT")
 
-        c3.metric("Số nhóm nghề", len(groups))
-
-        c4, c5, c6 = st.columns(3)
-
-        c4.metric(
-            "Số chức danh",
-            f"{int(overview['so_chuc_danh']):,}"
-        )
-
-        c5.metric(
-            "Số tên doanh nghiệp",
-            f"{int(overview['so_ten_doanh_nghiep']):,}"
-        )
-
-        c6.metric(
-            "Số mã bang/khu vực",
-            int(overview["so_ma_bang"])
-        )
-
-        show_top(
-            groups, "job_group", 10,
-            "Nhu cầu theo nhóm nghề"
-        )
-
-    # 4.2. Nhom nghe va chuc danh
+    # 8.2. Nhom nghe va chuc danh
     elif page == "Nhóm nghề và chức danh":
 
-        st.caption("Phạm vi: Toàn bộ dữ liệu")
+        st.header("Những nghề IT nào có nhiều hồ sơ nhất?")
+        st.caption("Phạm vi: Toàn bộ dữ liệu.")
 
         options = {
-            "Nhóm nghề": (
-                "nhu_cau_nhom_nghe", "job_group"
-            ),
-            "Chức danh": (
-                "nhu_cau_chuc_danh", "JOB_TITLE"
-            ),
-            "Tên nghề SOC": (
-                "nhu_cau_soc", "SOC_TITLE"
-            )
+            "Nhóm nghề": ("nhu_cau_nhom_nghe", "job_group"),
+            "Chức danh": ("nhu_cau_chuc_danh", "JOB_TITLE"),
+            "Tên nghề SOC": ("nhu_cau_soc", "SOC_TITLE")
         }
 
         choice = st.radio(
-            "Thống kê theo",
-            list(options),
-            horizontal=True,
-            key="nc_job_type"
+            "Cách phân loại nghề nghiệp",
+            list(options), horizontal=True
         )
+
+        if choice == "Tên nghề SOC":
+            st.caption("SOC là hệ thống phân loại nghề nghiệp của Hoa Kỳ.")
+        elif choice == "Chức danh":
+            st.caption("Tên công việc do doanh nghiệp khai báo.")
+        else:
+            st.caption("10 nhóm nghề IT được phân loại trong đề tài.")
 
         name, column = options[choice]
         df = load_data(name)
 
         keyword = st.text_input(
-            "Tìm kiếm",
-            key="nc_keyword"
+            "Tìm tên nghề hoặc chức danh",
+            placeholder="Ví dụ: Software, Data..."
         )
 
-        df = df[
-            df[column].str.contains(
-                keyword,
-                case=False,
-                na=False,
-                regex=False
-            )
-        ]
+        search = df[column].astype("string")
+        if column == "job_group":
+            search = search.map(job_label)
 
-        top_n = st.slider(
-            "Số lượng hiển thị",
-            5, 30, 10,
-            key="nc_job_top"
-        )
+        df = df[search.str.contains(
+            keyword, case=False, na=False, regex=False
+        )]
 
-        show_top(df, column, top_n, choice)
+        show_top(df, column, select_top("job_top"),
+                 f"Xếp hạng theo {choice.lower()}")
 
-    # 4.3. Xu huong theo thoi gian
+    # 8.3. Xu huong
     elif page == "Xu hướng theo thời gian":
 
-        st.caption("Cùng kỳ tháng 1–9, 2020–2024")
+        st.header("Nhu cầu lao động đang tăng hay giảm?")
+        st.caption(PERIOD)
 
-        yearly = load_data(
-            "xu_huong_theo_nam"
-        ).sort_values("received_year")
+        st.write(
+            "So sánh cùng kỳ 9 tháng đầu năm "
+            "để bảo đảm thống nhất phạm vi thời gian."
+        )
 
+        yearly = load_data("xu_huong_theo_nam")
         groups = load_data("xu_huong_nhom_nghe")
 
-        fig = px.line(
-            yearly,
-            x="received_year",
-            y="so_ho_so",
-            markers=True,
-            title="Xu hướng tổng số hồ sơ"
-        )
+        st.subheader("1. Xu hướng tổng số hồ sơ")
+        show_trend(yearly.sort_values("received_year"))
+        show_details(yearly)
 
-        st.plotly_chart(fig)
-        st.dataframe(yearly, hide_index=True)
+        st.subheader("2. So sánh giữa các nhóm nghề")
 
         selected = st.multiselect(
-            "Chọn nhóm nghề",
+            "Chọn nhóm nghề muốn so sánh",
             sorted(groups["job_group"].unique()),
             default=["Software Development", "Data & AI"],
-            key="nc_trend_groups"
+            format_func=job_label
         )
 
-        df = groups[
-            groups["job_group"].isin(selected)
-        ].sort_values("received_year")
+        df = groups[groups["job_group"].isin(selected)]
+        df = df.sort_values("received_year")
 
-        fig = px.line(
-            df,
-            x="received_year",
-            y="so_ho_so",
-            color="job_group",
-            markers=True,
-            title="Xu hướng theo nhóm nghề"
-        )
+        if df.empty:
+            st.info("Hãy chọn ít nhất một nhóm nghề.")
+        else:
+            show_trend(df, color="job_group")
 
-        st.plotly_chart(fig)
+            st.subheader("3. Tăng trưởng số hồ sơ")
+            st.caption(
+                "So với cùng kỳ năm trước. "
+                "Số dương là tăng, số âm là giảm."
+            )
 
-        fig = px.bar(
-            df,
-            x="received_year",
-            y="tang_truong_pct",
-            color="job_group",
-            barmode="group",
-            title="Tăng trưởng cùng kỳ (%)"
-        )
+            fig = px.bar(
+                prepare_chart(df),
+                x="received_year", y="tang_truong_pct",
+                color="job_group", barmode="group",
+                labels=LABELS
+            )
+            fig.update_xaxes(dtick=1, tickformat="d")
+            show_chart(fig)
 
-        st.plotly_chart(fig)
-        st.dataframe(df, hide_index=True)
+            show_details(df)
 
-    # 4.4. Khu vuc va doanh nghiep
+    # 8.4. Khu vuc va doanh nghiep
     elif page == "Khu vực và doanh nghiệp":
 
-        st.caption("Cùng kỳ tháng 1–9, 2020–2024")
+        st.header("Nhu cầu lao động tập trung ở đâu?")
+        st.caption(PERIOD)
 
         options = {
-            "Bang": (
-                "nhu_cau_theo_bang", "WORKSITE_STATE"
-            ),
-            "Thành phố": (
-                "nhu_cau_theo_thanh_pho", "WORKSITE_CITY"
-            ),
-            "Doanh nghiệp": (
-                "nhu_cau_theo_doanh_nghiep", "EMPLOYER_NAME"
-            )
+            "Bang/khu vực": ("nhu_cau_theo_bang", "WORKSITE_STATE"),
+            "Thành phố": ("nhu_cau_theo_thanh_pho", "WORKSITE_CITY"),
+            "Doanh nghiệp": ("nhu_cau_theo_doanh_nghiep", "EMPLOYER_NAME")
         }
 
         choice = st.radio(
-            "Thống kê theo",
-            list(options),
-            horizontal=True,
-            key="nc_region_type"
+            "Đối tượng muốn phân tích",
+            list(options), horizontal=True
         )
 
         name, column = options[choice]
         df = load_data(name)
 
         if choice == "Thành phố":
-
             state = st.selectbox(
-                "Chọn bang",
-                sorted(df["WORKSITE_STATE"].unique()),
-                key="nc_city_state"
+                "Chọn bang/khu vực làm việc",
+                sorted(df["WORKSITE_STATE"].dropna().unique()),
+                format_func=state_label
             )
-
             df = df[df["WORKSITE_STATE"] == state]
 
-        top_n = st.slider(
-            "Số lượng hiển thị",
-            5, 30, 10,
-            key="nc_region_top"
-        )
+        show_top(df, column, select_top("region_top"),
+                 f"{choice} có nhiều hồ sơ nhất")
 
-        show_top(df, column, top_n, choice)
-
-    # 4.5. Phan tich da chieu
+    # 8.5. Phan tich da chieu
     elif page == "Phân tích đa chiều":
 
-        st.caption("Cùng kỳ tháng 1–9, 2020–2024")
+        st.header("So sánh theo nghề, khu vực và năm")
+        st.caption(PERIOD)
+        st.write("Chọn các điều kiện bên dưới để so sánh nhu cầu.")
 
         df = load_data("nhu_cau_da_chieu")
         pivot = load_data("nhu_cau_pivot")
@@ -269,10 +316,10 @@ def show_nhu_cau():
 
         with c1:
             states = st.multiselect(
-                "Bang",
+                "Bang/khu vực",
                 sorted(df["WORKSITE_STATE"].unique()),
                 default=["CA", "TX"],
-                key="nc_multi_states"
+                format_func=state_label
             )
 
         with c2:
@@ -280,15 +327,15 @@ def show_nhu_cau():
                 "Nhóm nghề",
                 sorted(df["job_group"].unique()),
                 default=["Data & AI"],
-                key="nc_multi_groups"
+                format_func=job_label
             )
 
         with c3:
+            available_years = sorted(df["received_year"].unique())
             years = st.multiselect(
-                "Năm",
-                sorted(df["received_year"].unique()),
-                default=[2020, 2021, 2022, 2023, 2024],
-                key="nc_multi_years"
+                "Năm tiếp nhận hồ sơ",
+                available_years,
+                default=available_years
             )
 
         filtered = df[
@@ -298,46 +345,29 @@ def show_nhu_cau():
         ].sort_values("received_year")
 
         if filtered.empty:
-            st.warning("Không có dữ liệu phù hợp.")
+            st.warning("Hãy chọn các điều kiện có dữ liệu.")
         else:
-            fig = px.line(
-                filtered,
-                x="received_year",
-                y="so_ho_so",
-                color="WORKSITE_STATE",
-                line_dash="job_group",
-                markers=True,
-                title="So sánh nhu cầu lao động IT"
-            )
+            show_trend(filtered, "WORKSITE_STATE", "job_group")
+            show_details(filtered)
 
-            st.plotly_chart(fig)
-            st.dataframe(filtered, hide_index=True)
+            st.subheader("Bảng so sánh qua các năm")
+            st.caption("Mỗi dòng thể hiện một nhóm nghề tại một khu vực.")
 
-        st.subheader("Bảng Pivot")
+            filtered_pivot = pivot[
+                pivot["WORKSITE_STATE"].isin(states) &
+                pivot["job_group"].isin(groups)
+            ]
 
-        filtered_pivot = pivot[
-            pivot["WORKSITE_STATE"].isin(states) &
-            pivot["job_group"].isin(groups)
-        ]
+            columns = ["WORKSITE_STATE", "job_group"] + [
+                str(y) for y in sorted(years)
+                if str(y) in pivot.columns
+            ]
 
-        columns = [
-            "WORKSITE_STATE", "job_group"
-        ] + [str(y) for y in sorted(years)]
+            display_table(filtered_pivot[columns])
 
-        st.dataframe(
-            filtered_pivot[columns],
-            hide_index=True
-        )
-
-        st.caption(
-            "Một hồ sơ có thể xuất hiện tại nhiều khu vực. "
-            "Không cộng trực tiếp để suy ra tổng hồ sơ phân biệt."
-        )
-
-    # 5. Ghi chu nguon du lieu
     st.divider()
-
+    demand_note()
     st.caption(
-        "Nguồn: H-1B LCA. Số hồ sơ là chỉ báo nhu cầu "
-        "lao động, không phải số người thực tế được tuyển."
+        "Không cộng trực tiếp số hồ sơ giữa các khu vực "
+        "để suy ra tổng số hồ sơ phân biệt."
     )
